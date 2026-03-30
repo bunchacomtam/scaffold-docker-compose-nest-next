@@ -1,0 +1,101 @@
+version: '3.5'
+services:
+
+  # DONT FORGET TO ADD rs/cr in every service #
+  # php-nameapp-rs:
+  #   build:
+  #     context: ./image
+  #     dockerfile: Dockerfile
+  #   image: php-nameapp-rs:app
+  #   container_name: php-nameapp-rs
+  #   networks:
+  #     - nameapp-rs
+  # nginx-nameapp-rs:
+  #   container_name: nginx-nameapp-rs
+  #   networks:
+  #     - nameapp-rs
+
+  # frontend (next) service
+  frontend-rs:
+    build:
+      context: ./service/node/image
+      dockerfile: node20.dockerfile
+    container_name: frontend-rs
+    volumes:
+      - ./mounted/app/frontend:/var/www/frontend
+    ports:
+      - 3000:3000 # you could access on host/local browser at localhost:3000/
+    working_dir: /var/www/frontend
+    # profiles: ["npm"] -> using profile making the service not running when using docker-compose up
+    # entrypoint: ["npm","run","dev"]
+    entrypoint: ["tail","-f","/dev/null"]
+    networks:
+      - sx-rs
+
+
+  # backend (nest) service
+  backend-rs:
+    build:
+      context: ./service/node/image
+      dockerfile: node20.dockerfile
+    container_name: backend-rs
+    volumes:
+      - ./mounted/app/backend:/var/www/backend
+    ports:
+      - 8000:8000 # you could access on host/local browser at localhost:8000/
+    working_dir: /var/www/backend
+    # profiles: ["npm"] -> using profile making the service not running when using docker-compose up
+    # entrypoint: ["npm","run","dev"]
+    entrypoint: ["tail","-f","/dev/null"]
+    networks:
+      - sx-rs
+
+  # Reverse Proxy (Nginx) Service
+  revprox-rs:
+    build:
+      context: ./service/nginx/image
+      dockerfile: nginx.dockerfile
+    container_name: revprox-rs
+    restart: unless-stopped
+    ports:
+      - "${HOST}:80:80"
+      - "${HOST}:8080:8080"
+    volumes:
+      - ./service/nginx/config/etc-nginx-conf.d:/etc/nginx/conf.d
+      - ./mounted/app:/var/www
+    networks:
+      - sx-rs
+    depends_on: 
+      - backend-rs
+      - frontend-rs
+
+  # Database (MySQL) Service
+  db-rs:
+    image: mariadb:10.11.8
+    container_name: db-rs
+    restart: unless-stopped
+    ports:
+      - "${HOST}:3306:3306"
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: backoffice
+      MARIADB_USER: host
+      MARIADB_PASSWORD: secret
+    volumes:
+      - ./mounted/db/mysql:/var/lib/mysql/
+      - ./mounted/dump-databases:/db
+      # - ./mounted/db/50-server.cnf:/etc/mysql/mariadb.conf.d/50-server.cnf
+    networks:
+      - sx-rs
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-proot", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 2
+      start_period: 0s
+
+
+# Networks
+networks:
+  sx-rs:
+    driver: bridge
